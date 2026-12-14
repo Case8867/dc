@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -40,9 +40,14 @@ class Settings(BaseSettings):
     wechat_app_id: str = ''
     wechat_app_secret: str = ''
 
+    # mock: fixed local reply; http: legacy {messages}->{reply} gateway;
+    # openai_compatible: OpenAI Chat Completions-compatible endpoint.
     agent_provider: str = 'mock'
     agent_api_url: str = ''
     agent_api_token: str = ''
+    agent_model: str = ''
+    agent_temperature: float = Field(default=0.2, ge=0, le=2)
+    agent_max_tokens: int = Field(default=1200, ge=1, le=8192)
     agent_timeout_seconds: float = 30.0
 
     map_provider: str = 'mock'

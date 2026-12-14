@@ -172,40 +172,114 @@ def _mask(phone: str) -> str:
 
 
 class AgentProvider:
-    """就医问答智能体。接口约定 {messages} -> {reply}。"""
+    """就医问答模型适配器，支持本地 mock、旧式 HTTP 网关和 OpenAI 兼容接口。"""
 
     def __init__(self) -> None:
         self.settings = get_settings()
 
     @property
     def mock(self) -> bool:
-        return self.settings.agent_provider != 'http'
+        return self.settings.agent_provider == 'mock'
 
     def reply(self, messages: list[dict]) -> dict:
         if self.mock:
             return {'reply': _mock_reply(messages), 'demo': True}
-        if not self.settings.agent_api_url:
-            raise unavailable('未配置 AI 服务，暂不可用')
+        if self.settings.agent_provider == 'openai_compatible':
+            return self._reply_openai_compatible(messages)
+        if self.settings.agent_provider != 'http':
+            raise unavailable('AI 服务模式配置不正确')
+        return self._reply_legacy_gateway(messages)
+
+    def _headers(self) -> dict[str, str]:
         headers = {'Content-Type': 'application/json'}
         if self.settings.agent_api_token:
             headers['Authorization'] = 'Bearer ' + self.settings.agent_api_token
+        return headers
+
+    def _reply_legacy_gateway(self, messages: list[dict]) -> dict:
+        if not self.settings.agent_api_url:
+            raise unavailable('未配置 AI 服务，暂不可用')
         try:
             response = httpx.post(
                 self.settings.agent_api_url,
                 json={'messages': messages},
-                headers=headers,
+                headers=self._headers(),
                 timeout=self.settings.agent_timeout_seconds,
             )
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as error:
-            logger.warning('AI 服务调用失败: %s', type(error).__name__)
+            logger.warning('AI 网关调用失败: %s', type(error).__name__)
             raise ApiError(502, '智能体暂不可用，请稍后重试') from error
         reply = (payload.get('reply') or (payload.get('data') or {}).get('reply') or '').strip()
         if not reply:
             raise ApiError(502, '智能体未返回有效回复')
         return {'reply': reply}
 
+    def _reply_openai_compatible(self, messages: list[dict]) -> dict:
+        if not self.settings.agent_api_url:
+            raise unavailable('未配置 AI 接口地址，请检查 AGENT_API_URL')
+        if not self.settings.agent_model:
+            raise unavailable('未配置 AI 模型名称，请检查 AGENT_MODEL')
+
+        # 安全边界由服务端注入，客户端不能覆盖 system 指令。
+        outbound_messages = [
+            {
+                'role': 'system',
+                'content': (
+                    '你是安程医伴的就医辅助助手。你提供健康科普、就医流程和资料整理方面的帮助，'
+                    '不是医生，不得作出确定性诊断、开具处方或擅自修改治疗方案。'
+                    '涉及诊断、用药、治疗和个体化护理时，提醒用户以执业医师或护理人员的正式意见为准。'
+                    '遇到可能危及生命或急性严重症状时，优先建议立即联系当地急救服务或前往急诊，'
+                    '不要为了继续聊天而延误就医。不得声称已查询患者档案、保存记录或完成预约，'
+                    '除非系统明确提供了相应工具并返回成功结果。信息不足时应主动询问，不得编造患者信息、'
+                    '医院信息、医学依据或资料来源。回答应使用清晰、审慎、易懂的中文。'
+                ),
+            },
+            *messages,
+        ]
+        request_payload = {
+            'model': self.settings.agent_model,
+            'messages': outbound_messages,
+            'temperature': self.settings.agent_temperature,
+            'max_tokens': self.settings.agent_max_tokens,
+        }
+        try:
+            response = httpx.post(
+                self.settings.agent_api_url,
+                json=request_payload,
+                headers=self._headers(),
+                timeout=self.settings.agent_timeout_seconds,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as error:
+            logger.warning('OpenAI 兼容模型调用失败: %s', type(error).__name__)
+            raise ApiError(502, '智能体暂不可用，请稍后重试') from error
+
+        choices = payload.get('choices') or []
+        message = choices[0].get('message') if choices and isinstance(choices[0], dict) else None
+        content = message.get('content') if isinstance(message, dict) else None
+        reply = _extract_chat_content(content)
+        if not reply:
+            raise ApiError(502, 'AI 模型未返回有效文本')
+        return {'reply': reply, 'demo': False}
+
+
+def _extract_chat_content(content) -> str:
+    """提取 Chat Completions 的文本内容，兼容字符串和 text content parts。"""
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = [
+            item.get('text', '')
+            for item in content
+            if isinstance(item, dict)
+            and item.get('type') in ('text', 'output_text')
+            and isinstance(item.get('text'), str)
+        ]
+        return ''.join(parts).strip()
+    return ''
 
 def _mock_reply(messages: list[dict]) -> str:
     last = next((item.get('content', '') for item in reversed(messages) if item.get('role') == 'user'), '')
