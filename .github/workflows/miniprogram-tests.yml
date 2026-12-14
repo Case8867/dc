@@ -24,4 +24,4 @@ jobs:
       - name: Check JavaScript and JSON
         run: python tools/check-project.py
       - name: Run mini-program tests
-        run: node --test --test-isolation=none tests/*.test.js
+        run: node --test --test-concurrency=1 tests/*.test.js
