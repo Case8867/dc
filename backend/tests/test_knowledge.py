@@ -177,3 +177,63 @@ def test_document_split_keeps_page_numbers_for_each_page():
         overlap=10,
     )
     assert {item['page'] for item in chunks} == {1, 2}
+
+
+def test_knowledge_management_requires_server_admin_token(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.routers import knowledge as knowledge_router
+
+    monkeypatch.setattr(
+        knowledge_router,
+        'get_settings',
+        lambda: SimpleNamespace(knowledge_admin_token='test-admin-secret'),
+    )
+
+    denied = client.get('/api/v1/admin/knowledge/documents')
+    assert denied.status_code == 403
+
+    allowed = client.get(
+        '/api/v1/admin/knowledge/documents',
+        headers={'X-Knowledge-Admin-Token': 'test-admin-secret'},
+    )
+    assert allowed.status_code == 200
+    assert allowed.json()['data'] == []
+
+
+def test_knowledge_search_requires_login_and_returns_source_metadata(client, monkeypatch):
+    from app.routers import knowledge as knowledge_router
+    from conftest import DEMO_USER, PREFIX, auth, login
+
+    monkeypatch.setattr(
+        knowledge_router.knowledge_service,
+        'search_chunks',
+        lambda query, top_k, category: [
+            {
+                'documentId': 'doc-1',
+                'title': '高血压健康科普',
+                'filename': 'hypertension.pdf',
+                'category': 'medical',
+                'page': 2,
+                'content': '日常管理应遵循医生的个体化建议。',
+                'score': 0.91,
+            }
+        ],
+    )
+
+    unauthorized = client.post(
+        f'{PREFIX}/knowledge/search',
+        json={'query': '高血压日常管理', 'topK': 3},
+    )
+    assert unauthorized.status_code == 401
+
+    token = login(client, DEMO_USER)
+    response = client.post(
+        f'{PREFIX}/knowledge/search',
+        json={'query': '高血压日常管理', 'topK': 3, 'category': 'medical'},
+        headers=auth(token),
+    )
+    assert response.status_code == 200
+    source = response.json()['data']['sources'][0]
+    assert source['title'] == '高血压健康科普'
+    assert source['page'] == 2
