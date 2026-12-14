@@ -1,0 +1,27 @@
+name: Mini Program tests
+
+on:
+  push:
+    branches:
+      - f1/ai
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  miniprogram-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check JavaScript and JSON
+        run: python tools/check-project.py
+      - name: Run mini-program tests
+        run: node --test --test-isolation=none tests/*.test.js

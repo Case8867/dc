@@ -108,3 +108,71 @@ def test_agent_conversation_persists_knowledge_citations(client, monkeypatch):
         headers=auth(token),
     ).json()['data']
     assert history[-1]['sources'][0]['page'] == 3
+
+
+
+def test_booking_department_context_comes_from_server_directory(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.routers import agent as agent_router
+
+    captured = {}
+
+    class FakeAgentProvider:
+        def reply(self, messages, knowledge_sources=None):
+            captured['messages'] = messages
+            return {'reply': '参考医院分诊意见。', 'demo': False}
+
+    monkeypatch.setattr(
+        agent_router,
+        'get_settings',
+        lambda: SimpleNamespace(agent_provider='openai_compatible'),
+    )
+    monkeypatch.setattr(agent_router.knowledge_service, 'search_chunks', lambda query, top_k: [])
+    monkeypatch.setattr(agent_router, 'AgentProvider', FakeAgentProvider)
+
+    token = login(client, DEMO_USER)
+    conversation = client.post(f'{PREFIX}/agent/conversations', json={}, headers=auth(token)).json()['data']
+    response = client.post(
+        f'{PREFIX}/agent/conversations/{conversation["id"]}/reply',
+        json={
+            'content': '最近胸闷，想知道挂什么科',
+            'departmentContext': {'hospitalId': 'hospital-0-0', 'selectedDepartment': '心内科'},
+        },
+        headers=auth(token),
+    )
+    assert response.status_code == 200
+    messages = captured['messages']
+    assert messages[0]['role'] == 'system'
+    assert '预约单科室选择辅助场景' in messages[0]['content']
+    assert '医院可选科室：' in messages[0]['content']
+    assert '心内科' in messages[0]['content']
+    assert '用户当前已选择的科室：心内科' in messages[0]['content']
+    assert messages[-1] == {'role': 'user', 'content': '最近胸闷，想知道挂什么科'}
+
+    history = client.get(
+        f'{PREFIX}/agent/conversations/{conversation["id"]}/messages',
+        headers=auth(token),
+    ).json()['data']
+    assert history[0]['content'] == '最近胸闷，想知道挂什么科'
+
+
+def test_booking_department_context_rejects_unknown_hospital_and_unlisted_department(client):
+    token = login(client, DEMO_USER)
+    conversation = client.post(f'{PREFIX}/agent/conversations', json={}, headers=auth(token)).json()['data']
+    unknown_hospital = client.post(
+        f'{PREFIX}/agent/conversations/{conversation["id"]}/reply',
+        json={'content': '我应该挂什么科？', 'departmentContext': {'hospitalId': 'missing-hospital'}},
+        headers=auth(token),
+    )
+    assert unknown_hospital.status_code == 400
+
+    invalid_department = client.post(
+        f'{PREFIX}/agent/conversations/{conversation["id"]}/reply',
+        json={
+            'content': '我应该挂什么科？',
+            'departmentContext': {'hospitalId': 'hospital-0-0', 'selectedDepartment': '并不存在的科室'},
+        },
+        headers=auth(token),
+    )
+    assert invalid_department.status_code == 400

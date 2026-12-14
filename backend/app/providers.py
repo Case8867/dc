@@ -304,6 +304,19 @@ def _extract_chat_content(content) -> str:
 
 def _mock_reply(messages: list[dict]) -> str:
     last = next((item.get('content', '') for item in reversed(messages) if item.get('role') == 'user'), '')
+    department_context = next((
+        item.get('content', '') for item in messages
+        if item.get('role') == 'system' and '预约单科室选择辅助场景' in item.get('content', '')
+    ), '')
+    if department_context:
+        names = department_context.partition('医院可选科室：')[2].splitlines()[0]
+        options = [name.strip() for name in names.split('、') if name.strip()]
+        if options:
+            return (
+                f'演示参考科室：{options[0]}。当前使用模拟回复，仅用于验证页面流程；'
+                '请结合实际情况并以医院分诊意见为准。胸痛、呼吸困难、意识改变或大出血等情况请立即就医。'
+            )
+        return '当前医院科室目录信息不足，建议到医院分诊台咨询后选择科室。'
     if '可选科室：' in last:
         names = last.split('可选科室：', 1)[1].split('。', 1)[0]
         options = [name.strip() for name in names.split('、') if name.strip()]

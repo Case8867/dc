@@ -85,4 +85,11 @@ module.exports = {
   listChatMessages: (id) => request('/orders/' + encodeURIComponent(id) + '/chat'),
   sendChatMessage: (id, content, clientId) => request('/orders/' + encodeURIComponent(id) + '/chat', 'POST', { content, clientId }),
   agentReply: (messages) => request('/agent/reply', 'POST', { messages }),
+  createAgentConversation: (title) => request('/agent/conversations', 'POST', { title }),
+  listAgentMessages: (id) => request('/agent/conversations/' + encodeURIComponent(id) + '/messages'),
+  replyAgentConversation: (id, content, departmentContext) => request(
+    '/agent/conversations/' + encodeURIComponent(id) + '/reply',
+    'POST',
+    { content, ...(departmentContext ? { departmentContext } : {}) },
+  ),
 };

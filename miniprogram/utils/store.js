@@ -185,6 +185,26 @@ async function agentReply(messages) {
   if (config.mode === 'api') return api.agentReply(messages);
   return { reply: '您可以先选择所在城市，再选择医院、科室和医生；需要陪诊时，可在「找陪诊师」中发起预约。就诊时请携带身份证、医保卡和既往检查资料。', demo: true };
 }
+async function createAgentConversation(title) {
+  if (config.mode === 'api') return api.createAgentConversation(title);
+  return { id: 'demo-agent-' + id(), title: String(title || '科室咨询').slice(0, 80) };
+}
+async function listAgentMessages(conversationId) {
+  if (config.mode === 'api') return api.listAgentMessages(conversationId);
+  return [];
+}
+async function replyAgentConversation(conversationId, content, departmentContext) {
+  if (typeof content !== 'string' || !content.trim() || content.trim().length > 1000) throw new Error('请输入 1–1000 字咨询内容');
+  if (!conversationId) throw new Error('AI 会话尚未建立，请重试');
+  if (config.mode === 'api') return api.replyAgentConversation(conversationId, content.trim(), departmentContext);
+  const nowText = now();
+  return {
+    conversation: { id: conversationId, title: '科室咨询' },
+    userMessage: { id: id(), role: 'user', content: content.trim(), sources: [], knowledgeStatus: 'not_enabled', createdAt: nowText },
+    assistantMessage: { id: id(), role: 'assistant', content: '当前为演示模式，尚未连接真实 AI 模型。请参考上方医院科室目录自行选择；不确定时可咨询医院分诊台。', sources: [], knowledgeStatus: 'not_enabled', createdAt: nowText },
+    demo: true,
+  };
+}
 
 module.exports = {
   get mode() { return config.mode; }, listOrders: () => config.mode === 'api' ? api.listOrders() : Promise.resolve(localData().orders.filter(visible).map(demoOrder)),
@@ -219,6 +239,7 @@ module.exports = {
   listGuides: (location) => config.mode === 'api' ? api.listGuides(location) : Promise.resolve(directory.guides.filter(g => directory.sameCity(g.city, location.city) && (!location.hospitalId || g.hospitalIds.includes(location.hospitalId)))),
   listConversations: async () => config.mode === 'api' ? api.listConversations() : localData().orders.filter(o => o.guideId && visible(o)).map(o => ({ id: o.id, title: role() === 'guide' ? o.patientName : o.guideName, subtitle: o.hospital, status: o.status })),
   listChatMessages, sendChatMessage, agentReply,
+  createAgentConversation, listAgentMessages, replyAgentConversation,
   createOrder, acceptOrder, cancelOrder, addServiceEvent, createReminder, toggleReminder, addRecord, review,
   updateMeeting, confirmMeeting, getOrderContact,
 };

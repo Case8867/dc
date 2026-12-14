@@ -10,54 +10,112 @@ function mount(file, kind = 'Page') {
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 test.describe('coordination page behavior', () => {
-  let storage, mode, reply, contact, calls, toasts;
+  let storage, mode, reply, contact, createAgentConversation, replyAgentConversation, listAgentMessages, calls, toasts;
   test.beforeEach(() => {
     mode = config.mode; config.mode = 'demo'; reply = store.agentReply; contact = store.getOrderContact;
+    createAgentConversation = store.createAgentConversation; replyAgentConversation = store.replyAgentConversation; listAgentMessages = store.listAgentMessages;
     storage = new Map([['sessionToken', 'session-a'], ['demoRole', 'user']]); calls = []; toasts = [];
     global.getApp = () => ({ globalData: { role: storage.get('demoRole') } });
     global.wx = { getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
       showToast: options => toasts.push(options.title), showModal: options => options.success && options.success({ confirm: true }),
       makePhoneCall: options => { calls.push(options.phoneNumber); if (options.success) options.success({}); } };
   });
-  test.afterEach(() => { config.mode = mode; store.agentReply = reply; store.getOrderContact = contact; });
+  test.afterEach(() => { config.mode = mode; store.agentReply = reply; store.getOrderContact = contact; store.createAgentConversation = createAgentConversation; store.replyAgentConversation = replyAgentConversation; store.listAgentMessages = listAgentMessages; });
   function form() {
     const page = mount('pages/form/index');
     page.setData({ departments: [{ id: '内科', label: '内科' }], 'order.hospitalId': 'h1', 'order.hospital': '示例医院', 'order.department': '内科' });
     return page;
   }
-  test('AI advice uses only explicit symptom and directory context without choosing a department', async () => {
-    const page = form(); assert.equal(typeof page.askDepartment, 'function');
-    let messages;
-    store.agentReply = async value => { messages = value; return { reply: '请参考医院分诊意见。' }; };
-    page.symptoms({ detail: { value: '最近有些不舒服，想咨询就诊科室' } }); await page.askDepartment();
-    assert.equal(page.data.departmentAdvice, '请参考医院分诊意见。');
+  test('booking AI creates a persistent conversation and never chooses the department itself', async () => {
+    const page = form(); let title = ''; let sent;
+    store.createAgentConversation = async value => { title = value; return { id: 'agent-1' }; };
+    store.replyAgentConversation = async (conversationId, content, context) => {
+      sent = { conversationId, content, context };
+      return {
+        userMessage: { id: 'u1', role: 'user', content },
+        assistantMessage: { id: 'a1', role: 'assistant', content: '参考科室：内科。请以医院分诊为准。', sources: [], knowledgeStatus: 'empty' },
+        demo: false,
+      };
+    };
+    page.adviceInput({ detail: { value: '最近胸闷，持续两天' } });
+    await page.sendDepartmentMessage();
+    assert.match(title, /示例医院/);
+    assert.deepEqual(sent, { conversationId: 'agent-1', content: '最近胸闷，持续两天', context: { hospitalId: 'h1', selectedDepartment: '内科' } });
+    assert.equal(page.data.agentConversationId, 'agent-1');
+    assert.equal(page.data.agentMessages.length, 2);
+    assert.equal(page.data.agentMessages[1].content, '参考科室：内科。请以医院分诊为准。');
     assert.equal(page.data.order.department, '内科');
-    assert.match(messages[0].content, /示例医院/);
-    assert.match(messages[0].content, /最近有些不舒服/);
-    assert.equal(JSON.stringify(messages).includes('patientName'), false);
     assert.equal(page.data.adviceBusy, false);
   });
-  test('failed AI advice keeps the symptom text available for retry', async () => {
-    const page = form(); assert.equal(typeof page.askDepartment, 'function');
-    store.agentReply = async () => { throw new Error('网络连接失败'); };
-    page.symptoms({ detail: { value: '咨询科室' } }); await page.askDepartment();
-    assert.equal(page.data.symptomText, '咨询科室'); assert.match(page.data.adviceError, /网络/); assert.equal(page.data.adviceBusy, false);
+  test('follow-up questions reuse one conversation and retain reference metadata', async () => {
+    const page = form(); const ids = []; let created = 0;
+    store.createAgentConversation = async () => { created += 1; return { id: 'agent-followup' }; };
+    store.replyAgentConversation = async (conversationId, content) => {
+      ids.push(conversationId);
+      const n = ids.length;
+      return {
+        userMessage: { id: 'u' + n, role: 'user', content },
+        assistantMessage: { id: 'a' + n, role: 'assistant', content: '回复' + n, sources: n === 1 ? [{ documentId: 'doc-1', title: '就医科普', page: 2 }] : [], knowledgeStatus: 'used' },
+        demo: false,
+      };
+    };
+    page.adviceInput({ detail: { value: '我最近头晕' } }); await page.sendDepartmentMessage();
+    page.adviceInput({ detail: { value: '还需要补充哪些情况？' } }); await page.sendDepartmentMessage();
+    assert.equal(created, 1);
+    assert.deepEqual(ids, ['agent-followup', 'agent-followup']);
+    assert.equal(page.data.agentMessages.length, 4);
+    assert.equal(page.data.agentMessages[1].sources[0].title, '就医科普');
   });
-  test('old hospital replies and replies after hiding cannot restore department advice', async () => {
-    const page = form(); assert.equal(typeof page.askDepartment, 'function'); let finish;
-    store.agentReply = () => new Promise(resolve => { finish = resolve; });
-    page.symptoms({ detail: { value: '咨询科室' } }); const pending = page.askDepartment();
+  test('failed booking AI reply keeps the draft and retries within the same conversation', async () => {
+    const page = form(); let created = 0, attempts = 0;
+    store.createAgentConversation = async () => { created += 1; return { id: 'agent-retry' }; };
+    store.replyAgentConversation = async (conversationId, content) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('网络连接失败');
+      return {
+        userMessage: { id: 'u2', role: 'user', content },
+        assistantMessage: { id: 'a2', role: 'assistant', content: '请咨询医院分诊台。', sources: [] },
+        demo: false,
+      };
+    };
+    page.adviceInput({ detail: { value: '咨询科室' } }); await page.sendDepartmentMessage();
+    assert.equal(page.data.adviceDraft, '咨询科室');
+    assert.match(page.data.adviceError, /网络/);
+    await page.sendDepartmentMessage();
+    assert.equal(created, 1);
+    assert.equal(page.data.agentMessages.length, 2);
+    assert.equal(page.data.adviceDraft, '');
+  });
+  test('old hospital responses cannot enter the new hospital conversation', async () => {
+    const page = form(); let finish;
+    store.createAgentConversation = async () => ({ id: 'agent-old-hospital' });
+    store.replyAgentConversation = () => new Promise(resolve => { finish = resolve; });
+    page.adviceInput({ detail: { value: '咨询当前医院科室' } });
+    const pending = page.sendDepartmentMessage();
+    await new Promise(resolve => setImmediate(resolve));
     await page.hospital({ detail: { item: { id: 'h2', name: '另一所医院', departments: ['骨科'] } } });
-    finish({ reply: '旧医院回复' }); await pending; assert.equal(page.data.departmentAdvice, '');
-    page.symptoms({ detail: { value: '新的问题' } }); const hidden = page.askDepartment(); page.onHide();
-    finish({ reply: '隐藏后返回' }); await hidden; assert.equal(page.data.departmentAdvice, ''); assert.equal(page.data.adviceBusy, false);
+    finish({
+      userMessage: { id: 'u-old', role: 'user', content: '咨询当前医院科室' },
+      assistantMessage: { id: 'a-old', role: 'assistant', content: '旧医院回复', sources: [] },
+      demo: false,
+    });
+    await pending;
+    assert.equal(page.data.agentConversationId, '');
+    assert.deepEqual(page.data.agentMessages, []);
+    assert.equal(page.data.order.hospitalId, 'h2');
   });
-  test('session changes discard in-flight advice and symptom edits clear old advice', async () => {
-    const page = form(); assert.equal(typeof page.askDepartment, 'function'); let finish;
-    store.agentReply = () => new Promise(resolve => { finish = resolve; });
-    page.symptoms({ detail: { value: '咨询科室' } }); const pending = page.askDepartment(); storage.set('demoRole', 'guide');
-    finish({ reply: '旧账号回复' }); await pending; assert.equal(page.data.departmentAdvice, ''); assert.equal(page.data.adviceBusy, false);
-    page.setData({ departmentAdvice: '之前的建议' }); page.symptoms({ detail: { value: '修改描述' } }); assert.equal(page.data.departmentAdvice, '');
+  test('returning to booking form restores server-saved AI messages', async () => {
+    config.mode = 'api'; const page = form(); let loaded = '';
+    page.agentSession = 'session-a'; page.hidden = true; page.restoreAgentHistory = true;
+    page.setData({ agentConversationId: 'agent-saved' });
+    store.listAgentMessages = async id => {
+      loaded = id;
+      return [{ id: 'saved-a', role: 'assistant', content: '已保存的回复', sources: [], knowledgeStatus: 'empty' }];
+    };
+    page.onShow(); await tick();
+    assert.equal(loaded, 'agent-saved');
+    assert.equal(page.data.agentMessages[0].content, '已保存的回复');
+    assert.equal(page.data.adviceRestoring, false);
   });
   test('hospital changes clear the selected meeting and the next step requires a meeting', async () => {
     const page = form(); const original = { type: 'custom', detail: '原医院二楼' };

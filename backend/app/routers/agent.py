@@ -14,7 +14,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..deps import current_user
 from ..errors import ApiError, bad_request, forbidden, not_found
-from ..models import AgentConversation, AgentMessage, User, ROLE_USER
+from ..models import AgentConversation, AgentMessage, Doctor, Hospital, User, ROLE_USER
 from ..providers import AgentProvider
 from ..timeutil import utcnow
 from ..views import ok
@@ -44,8 +44,14 @@ class ConversationCreateIn(BaseModel):
     title: str | None = Field(default=None, max_length=80)
 
 
+class DepartmentContextIn(BaseModel):
+    hospital_id: str = Field(alias='hospitalId', min_length=1, max_length=48)
+    selected_department: str | None = Field(default=None, alias='selectedDepartment', max_length=64)
+
+
 class ConversationReplyIn(BaseModel):
     content: str = Field(min_length=1, max_length=MAX_CONTENT)
+    department_context: DepartmentContextIn | None = Field(default=None, alias='departmentContext')
 
 
 def _require_patient(user: User) -> None:
@@ -116,6 +122,43 @@ def _message_view(message: AgentMessage) -> dict:
         'knowledgeStatus': message.knowledge_status,
         'createdAt': message.created_at.isoformat() if message.created_at else '',
     }
+
+
+def _department_context_message(db: DbSession, context: DepartmentContextIn) -> dict:
+    """Only use hospital and department data loaded from the trusted server directory."""
+    hospital = db.get(Hospital, context.hospital_id)
+    if hospital is None:
+        raise bad_request('所选医院信息已更新，请重新选择')
+
+    try:
+        configured = json.loads(hospital.departments or '[]')
+    except (TypeError, ValueError):
+        configured = []
+    names = list(configured) if isinstance(configured, list) else []
+    names.extend(db.scalars(
+        select(Doctor.department)
+        .where(Doctor.hospital_id == hospital.id)
+        .order_by(Doctor.department)
+    ).all())
+    departments = list(dict.fromkeys(
+        name.strip()[:64] for name in names
+        if isinstance(name, str) and name.strip()
+    ))[:80]
+    if not departments:
+        raise bad_request('当前医院暂无可用科室目录，请咨询医院分诊台')
+    if context.selected_department and context.selected_department not in departments:
+        raise bad_request('当前选择的科室不属于该医院，请重新选择')
+
+    content = (
+        '预约单科室选择辅助场景。请结合用户描述提供就诊科室参考，不得作出诊断。'
+        '只能推荐医院目录中的科室；信息不足或目录不匹配时，明确建议咨询医院分诊台。'
+        '不得开药、修改治疗方案。发现急症危险信号时，优先建议及时就医。'
+        f'\n就诊医院：{hospital.name[:96]}'
+        f'\n医院可选科室：{"、".join(departments)}'
+    )
+    if context.selected_department:
+        content += f'\n用户当前已选择的科室：{context.selected_department}'
+    return {'role': 'system', 'content': content}
 
 
 def _owned_conversation(
@@ -224,7 +267,10 @@ def reply_in_agent_conversation(
         ).all()
     )
     history.reverse()
-    messages = [{'role': item.role, 'content': item.content} for item in history]
+    messages = []
+    if payload.department_context is not None:
+        messages.append(_department_context_message(db, payload.department_context))
+    messages.extend({'role': item.role, 'content': item.content} for item in history)
     messages.append({'role': 'user', 'content': content})
 
     # 先成功得到模型回复，再一次性写入 user/assistant 两条消息，避免失败请求留下半条会话。

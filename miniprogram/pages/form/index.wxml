@@ -16,12 +16,33 @@
       <view wx:if="{{!hospitals.length}}" class="muted">当前城市暂无医院目录，请更换城市。</view>
       <choice-field label="就诊科室" options="{{departments}}" value="{{order.department}}" bindchange="department" placeholder="{{order.hospitalId?'请选择就诊科室':'请先选择医院'}}"/>
       <button class="department-help" bindtap="toggleAdvice" aria-expanded="{{adviceOpen}}"><image class="help-mark" src="/assets/ui/assistant.png"/><text>不知道挂哪科？AI 帮选</text><ui-icon name="{{adviceOpen?'chevron-down':'chevron-right'}}" tone="blue" size="{{18}}"/></button>
-      <view wx:if="{{adviceOpen}}" class="department-advice">
-        <textarea class="symptom-input" value="{{symptomText}}" maxlength="300" placeholder="说说主要不适、持续多久，或本次复诊需求" bindinput="symptoms" aria-label="描述主要不适或就诊需求" adjust-position="{{true}}"/>
-        <button class="btn blue-button advice-button" bindtap="askDepartment" loading="{{adviceBusy}}" disabled="{{adviceBusy||!symptomText}}">{{adviceBusy?'正在整理建议':'获取科室建议'}}</button>
-        <view wx:if="{{adviceError}}" class="advice-error">{{adviceError}}，请重试。</view>
-        <view wx:if="{{departmentAdvice}}" class="advice-output" selectable="{{true}}">{{departmentAdvice}}</view>
-        <view class="advice-note">建议仅供参考，以医院分诊为准。请在上方自行选择科室。</view>
+      <view wx:if="{{adviceOpen}}" class="department-assistant">
+        <view class="assistant-intro">小伴会结合当前医院的科室目录提供参考，不代替医生诊断。</view>
+        <view wx:if="{{!agentMessages.length}}" class="assistant-welcome">
+          <image class="welcome-bot" src="/assets/ui/assistant.png" mode="aspectFit"/>
+          <view><text class="assistant-welcome-title">可以这样描述</text><text class="assistant-welcome-copy">主要不适、持续时间、复诊需求或既往就诊情况。</text></view>
+        </view>
+        <view wx:for="{{agentMessages}}" wx:key="id" class="department-message {{item.role==='user'?'user-message':''}}">
+          <view wx:if="{{item.role==='user'}}" class="department-bubble user-bubble" user-select="{{true}}">{{item.content}}</view>
+          <view wx:else class="department-assistant-reply">
+            <view class="reply-byline"><image src="/assets/ui/assistant.png" class="reply-bot"/><text>小伴</text><text wx:if="{{item.demo}}" class="demo-label">演示回复</text></view>
+            <view class="department-bubble assistant-bubble" user-select="{{true}}">{{item.content}}</view>
+            <view wx:if="{{item.sources && item.sources.length}}" class="department-sources">
+              <view class="source-heading">参考资料</view>
+              <view wx:for="{{item.sources}}" wx:for-item="source" wx:for-index="sourceIndex" wx:key="sourceIndex" class="source-item">
+                <text>{{source.title}}</text><text wx:if="{{source.page}}"> · 第{{source.page}}页</text>
+              </view>
+            </view>
+            <view wx:if="{{item.knowledgeStatus==='unavailable'}}" class="source-status">公共知识库暂不可用，本次回答未能引用资料。</view>
+          </view>
+        </view>
+        <view wx:if="{{adviceBusy || adviceRestoring}}" class="department-thinking"><view class="thinking-dot"></view><text>{{adviceRestoring?'正在恢复对话…':'小伴正在回复…'}}</text></view>
+        <view wx:if="{{adviceError}}" class="advice-error">{{adviceError}}，问题已保留，可再次发送。</view>
+        <view class="department-composer">
+          <textarea class="department-chat-input" value="{{adviceDraft}}" maxlength="400" placeholder="{{agentMessages.length?'继续补充情况或追问…':'描述主要不适和持续时间…'}}" bindinput="adviceInput" disabled="{{adviceBusy||adviceRestoring}}" adjust-position="{{true}}" show-confirm-bar="{{false}}"/>
+          <button class="department-send" bindtap="sendDepartmentMessage" loading="{{adviceBusy}}" disabled="{{adviceBusy||adviceRestoring||!adviceDraft}}">发送</button>
+        </view>
+        <view class="advice-note">建议仅供参考，以医院分诊为准；请在上方科室列表中自行确认选择。</view>
       </view>
       <choice-field label="就诊医生（可选）" options="{{doctors}}" value="{{order.doctorId}}" bindchange="doctor" placeholder="暂不指定医生" disabled="{{!order.department||doctorLoading}}"/>
       <view class="field-grid"><view><text class="field-label">就诊日期</text><picker mode="date" value="{{date}}" start="{{minDate}}" bindchange="pickDate"><view class="field picker-field"><text>{{date||'选择日期'}}</text><ui-icon name="calendar-days" tone="green" size="{{18}}"/></view></picker></view><view><text class="field-label">就诊时间</text><picker mode="time" value="{{time}}" bindchange="pickTime"><view class="field picker-field"><text>{{time}}</text><ui-icon name="clock" tone="green" size="{{18}}"/></view></picker></view></view>

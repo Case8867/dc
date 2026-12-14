@@ -1,2 +1,28 @@
 .steps{display:flex;margin:4px -4px 28px}.step-item{flex:1;min-width:0;text-align:center;color:#626f78;font-size:14px}.step-track{position:relative;display:flex;justify-content:center;margin-bottom:7px}.step-track::before{content:"";position:absolute;height:2px;top:14px;left:-50%;right:50%;background:#dce6e2}.step-item:first-child .step-track::before{display:none}.step-dot{position:relative;z-index:1;width:28px;height:28px;border:1px solid #cee2d7;border-radius:50%;background:#eef5f1;display:flex;align-items:center;justify-content:center;font-size:15px}.current{color:#23644f;font-weight:500}.current .step-dot{background:#18745c;color:#fff;border-color:#18745c}.complete .step-track::before,.current .step-track::before{background:#76b59a}.booking-section{padding:0 2px}.booking-section .section-title{margin:20px 0 14px}.patient-option{display:flex;align-items:center;gap:16px;min-height:90px;padding:16px;margin:12px 0;border:1px solid #e3e9eb;border-radius:8px;background:#fff}.patient-option.selected{border-color:#bddbcc;background:#fffffff5}.radio-mark{width:22px;height:22px;border:1px solid #a6bcb0;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}.checked{border-color:#7bb198;background:#e7f2ec}.add-family{background:transparent;gap:10px;padding:6px 0;margin:16px 0}.service-choice{display:flex;align-items:center;gap:14px;min-height:82px;padding:14px;margin-bottom:12px;background:#fff;border:1px solid #e5eaed;border-radius:8px}.service-symbol{display:flex;align-items:center;justify-content:center;flex:0 0 38px;width:38px;height:38px;background:#e9f4ed;border-radius:6px}.check-mark{width:22px;height:22px;display:flex;align-items:center;justify-content:center;border:1px solid #b5c8bd;border-radius:4px;flex-shrink:0}.check-mark.checked{border-color:#70a38c}.booking-note{margin-top:28px}.confirm-hospital{font-size:22px;font-weight:500;line-height:1.6}.confirm-date{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:18px}.confirm-date text{font-size:26px;font-weight:500;color:#23644f}.previous-button{flex:0 0 100px!important}.field-grid .field{padding-left:12px;padding-right:12px}@media(max-width:350px){.step-label{font-size:13px}.previous-button{flex-basis:80px!important}.action-footer .btn{font-size:16px;padding-left:10px;padding-right:10px}}
 .department-help{display:flex;align-items:center;gap:8px;margin-top:8px;min-height:48px;padding:8px 0;background:transparent;color:#396d9a;font-size:17px;line-height:1.5;text-align:left;white-space:normal}.help-mark{width:26px;height:26px;flex-shrink:0}.department-help text{flex:1;min-width:0}.department-advice{padding:4px 0 18px;border-bottom:1px solid #e2eaf0;margin-bottom:12px}.symptom-input{width:100%;height:112px;padding:14px;background:#fff;border:1px solid #d9e4ed;border-radius:8px;font-size:18px;line-height:1.7}.advice-button{margin-top:12px;min-height:50px}.advice-output{margin-top:18px;color:#334b59;line-height:1.9;white-space:pre-wrap;overflow-wrap:break-word;font-size:18px}.advice-note{font-size:15px;line-height:1.8;color:#626f78;margin-top:12px}.advice-error{font-size:16px;color:#965548;margin-top:12px}.meeting-booking{border-top:1px solid #e0e8ed;margin-top:24px;padding-top:4px}.meeting-booking .section-title{display:flex;align-items:center;gap:8px;margin-bottom:0}.meeting-note{margin-top:12px}
+
+.department-assistant{margin:8px 0 18px;padding:16px;background:#f5f9fc;border:1px solid #dce8ef;border-radius:10px}
+.assistant-intro{font-size:14px;line-height:1.7;color:#667985;margin-bottom:12px}
+.assistant-welcome{display:flex;align-items:center;gap:10px;padding:12px;margin-bottom:10px;background:#fff;border:1px solid #e5edf1;border-radius:8px}
+.welcome-bot{width:38px;height:38px;flex-shrink:0}
+.assistant-welcome-title{display:block;font-size:15px;font-weight:500;color:#344955}
+.assistant-welcome-copy{display:block;font-size:14px;line-height:1.7;color:#667985}
+.department-message{display:flex;justify-content:flex-start;margin:12px 0}
+.department-message.user-message{justify-content:flex-end}
+.department-assistant-reply{max-width:94%;min-width:0}
+.department-bubble{max-width:94%;padding:11px 13px;border:1px solid #e1e9ed;border-radius:8px;background:#fff;font-size:16px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;color:#34434b}
+.user-bubble{background:#e8f1f8;border-color:#dce8f1}
+.assistant-bubble{max-width:100%}
+.reply-byline{display:flex;align-items:center;gap:6px;margin:0 0 6px 2px;color:#4e6572;font-size:14px}
+.reply-bot{width:22px;height:22px}
+.demo-label{font-size:12px;color:#8a7042;background:#f7f0df;padding:1px 6px;border-radius:4px}
+.department-sources{margin:8px 0 0;padding:9px 11px;background:#f0f5f5;border-radius:6px;font-size:13px;line-height:1.7;color:#667985}
+.source-heading{font-weight:500;color:#4d626d;margin-bottom:2px}
+.source-item{overflow-wrap:anywhere}
+.source-status{margin-top:7px;font-size:13px;color:#8a7042}
+.department-thinking{display:flex;align-items:center;gap:8px;color:#71818b;font-size:14px;margin:12px 2px}
+.thinking-dot{width:7px;height:7px;border-radius:50%;background:#6c9b8b}
+.department-composer{display:flex;align-items:flex-end;gap:8px;margin-top:14px}
+.department-chat-input{flex:1;min-width:0;min-height:76px;max-height:150px;padding:10px 12px;background:#fff;border:1px solid #d7e3e9;border-radius:8px;font-size:16px;line-height:1.7}
+.department-send{min-width:60px;min-height:46px;padding:8px 12px;background:#e0eee8;color:#26654f;border:1px solid #cbded7;border-radius:8px;font-size:15px}
+.department-send[disabled]{background:#eef1f2;color:#7d8b8c;border-color:#e7ecec}
