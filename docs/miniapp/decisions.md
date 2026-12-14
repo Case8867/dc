@@ -7,3 +7,4 @@
 - 医生名录与号源分开，地图医院POI与科室核验分开。没有核验科室时只提供地址查询。
 - 2026-11-16：用户确认将 `backend` 当前 Node.js + SQLite 服务迁移为 Python FastAPI + SQLAlchemy/Alembic；开发/测试使用 SQLite，生产数据库使用 MySQL，部署采用 Docker Compose；保持小程序当前 `/api/v1` API 契约。迁移设计审核通过前不改后端代码；不接入真实凭证、不部署、不新增支付或跨账号病历共享。
 - 2026-11-16：用户审核通过 Python 后端迁移设计，并确认进入实施计划阶段。实施计划完成后，需在子代理分任务和本会话内分批执行之间选择；迁移仍未开始。
+- 2026-12-14：用户确认后端重建在仓库内 `backend/`，技术栈 Python FastAPI + SQLAlchemy + Alembic，范围覆盖 `miniprogram/utils/api.js` 全部约 40 个接口，外部服务采用「适配器 + 本地模拟」：未配置凭证时走 mock 且响应字段一致，配置后自动切真实调用。开发/测试用 SQLite，生产 MySQL + Docker Compose，小程序 `/api/v1` 契约不变。

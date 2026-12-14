@@ -1,0 +1,37 @@
+services:
+  db:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_DATABASE: ancheng
+      MYSQL_USER: ancheng
+      MYSQL_PASSWORD: ancheng-dev-password
+      MYSQL_ROOT_PASSWORD: root-dev-password
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-uroot', '-proot-dev-password']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    command: sh -c 'alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000'
+    environment:
+      DATABASE_URL: mysql+pymysql://ancheng:ancheng-dev-password@db:3306/ancheng?charset=utf8mb4
+      AUTO_CREATE_SCHEMA: 'false'
+      SEED_DEMO_DATA: 'true'
+      PUBLIC_BASE_URL: http://127.0.0.1:8000
+      PHONE_LOOKUP_SECRET: change-me-before-production
+    ports:
+      - '8000:8000'
+    volumes:
+      - record-files:/app/data/records
+
+volumes:
+  mysql-data:
+  record-files:

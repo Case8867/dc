@@ -2,7 +2,7 @@
 
 ## Python 后端迁移
 
-Python FastAPI 实现位于同级目录 `../../../backend`。原 Node 后端保留，迁移门禁及外部环境检查完成前仍不切换小程序 API 模式、不删除旧代码或数据。
+Python FastAPI 实现已迁入仓库内 `backend/`（下列 2026-11-17 数据为历史记录，原外部目录已不存在），运行方式与接口清单见 [backend/README.md](../../backend/README.md)。
 
 ## 验证结果
 

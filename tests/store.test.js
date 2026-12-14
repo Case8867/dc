@@ -1,11 +1,13 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const config = require('../miniprogram/config');
 test.describe('store', () => {
-let saved, role = 'elder';
-test.beforeEach(() => { saved = undefined; role = 'elder'; global.wx = {
+let saved, role = 'elder', previousMode;
+test.beforeEach(() => { previousMode = config.mode; config.mode = 'demo'; saved = undefined; role = 'elder'; global.wx = {
   getStorageSync: key => key === 'demoData' ? saved : key === 'demoRole' ? role : '',
   setStorageSync: (key, value) => { if (key === 'demoData') saved = value; },
 }; });
+test.afterEach(() => { config.mode = previousMode; });
 const store = require('../miniprogram/utils/store');
 
 test('a demo order is saved and can be accepted once', async () => {

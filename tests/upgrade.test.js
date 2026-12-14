@@ -1,9 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const config = require('../miniprogram/config');
 test.describe('upgrade', () => {
 const storage = new Map();
 function installWx() { global.wx = { getStorageSync: key => storage.get(key), setStorageSync: (key, value) => storage.set(key, structuredClone(value)) }; global.getApp = () => ({ globalData: { role: storage.get('demoRole') || 'elder' } }); }
-test.beforeEach(() => { storage.clear(); installWx(); });
+let previousMode;
+test.beforeEach(() => { previousMode = config.mode; config.mode = 'demo'; storage.clear(); installWx(); });
+test.afterEach(() => { config.mode = previousMode; });
 const store = require('../miniprogram/utils/store');
 
 test('city directory keeps hospitals and doctors in their own city and hospital', async () => {

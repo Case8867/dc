@@ -1,0 +1,8 @@
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+SQLAlchemy>=2.0.30
+alembic>=1.13
+pydantic-settings>=2.4
+python-multipart>=0.0.9
+PyMySQL>=1.1
+qrcode[pil]>=7.4

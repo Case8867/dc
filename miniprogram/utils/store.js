@@ -187,7 +187,7 @@ async function agentReply(messages) {
 }
 
 module.exports = {
-  mode: config.mode, listOrders: () => config.mode === 'api' ? api.listOrders() : Promise.resolve(localData().orders.filter(visible).map(demoOrder)),
+  get mode() { return config.mode; }, listOrders: () => config.mode === 'api' ? api.listOrders() : Promise.resolve(localData().orders.filter(visible).map(demoOrder)),
   verifyPhoneNumber: (code) => config.mode === 'api' ? api.verifyPhoneNumber(code) : Promise.reject(new Error('账号服务暂不可用')),
   lookupBindingPhone: (phone) => config.mode === 'api' ? api.lookupBindingPhone(phone) : Promise.reject(new Error('账号服务暂不可用')),
   listBindings: () => config.mode === 'api' ? api.listBindings() : Promise.resolve({ incoming: [], outgoing: [] }),

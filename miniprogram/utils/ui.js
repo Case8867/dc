@@ -18,4 +18,4 @@ function syncTab(page, selected) {
   const bar = typeof page.getTabBar === 'function' && page.getTabBar();
   if (bar) bar.setData({ selected });
 }
-module.exports = { role, open, notify, load, syncTab, demo: store.mode === 'demo' };
+module.exports = { role, open, notify, load, syncTab, get demo() { return require('../config').mode === 'demo'; } };

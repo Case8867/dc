@@ -33,6 +33,6 @@ python tools/check-project.py
 ./tools/check-wxml.ps1
 ```
 
-后端集成测试与 HTTP 冒烟检查在 `D:\Project\innovate\backend` 执行 `npm test` 和 `npm run smoke`。
+后端位于 [backend/](backend/README.md)（Python FastAPI + SQLAlchemy + Alembic），在 `backend` 目录执行 `.\.venv\Scripts\python.exe -m pytest` 运行后端测试。
 
 `tools/check-project.py --compiler-dir <微信工具内的 wcc-exec 目录>` 可额外调用官方 WXML/WXSS 编译器。完整验证记录见 [docs/miniapp/test-report.md](docs/miniapp/test-report.md)。
