@@ -107,3 +107,55 @@ def test_user_cannot_use_guide_endpoints(client):
     token = login(client, DEMO_USER)
     assert client.get(f'{PREFIX}/guide/profile', headers=auth(token)).status_code == 401
     assert client.get(f'{PREFIX}/orders/available', headers=auth(token)).status_code == 401
+
+
+
+def test_agent_reply_uses_public_knowledge_sources_when_real_provider_enabled(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.routers import agent as agent_router
+    from conftest import DEMO_USER, PREFIX, auth, login
+
+    captured = {}
+
+    class FakeAgentProvider:
+        def reply(self, messages, knowledge_sources=None):
+            captured['messages'] = messages
+            captured['sources'] = knowledge_sources
+            return {'reply': '根据资料，建议向医生咨询具体方案。', 'demo': False}
+
+    monkeypatch.setattr(
+        agent_router,
+        'get_settings',
+        lambda: SimpleNamespace(agent_provider='openai_compatible'),
+    )
+    monkeypatch.setattr(
+        agent_router.knowledge_service,
+        'search_chunks',
+        lambda query, top_k: [
+            {
+                'documentId': 'doc-1',
+                'title': '高血压健康科普',
+                'filename': 'hypertension.pdf',
+                'category': 'medical',
+                'page': 2,
+                'content': '日常管理应遵循医生的个体化建议。',
+                'score': 0.91,
+            }
+        ],
+    )
+    monkeypatch.setattr(agent_router, 'AgentProvider', FakeAgentProvider)
+
+    token = login(client, DEMO_USER)
+    response = client.post(
+        f'{PREFIX}/agent/reply',
+        json={'messages': [{'role': 'user', 'content': '高血压平时要注意什么？'}]},
+        headers=auth(token),
+    )
+
+    assert response.status_code == 200
+    data = response.json()['data']
+    assert data['knowledgeStatus'] == 'used'
+    assert data['sources'][0]['title'] == '高血压健康科普'
+    assert data['sources'][0]['page'] == 2
+    assert captured['sources'][0]['documentId'] == 'doc-1'
