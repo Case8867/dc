@@ -1,17 +1,22 @@
-"""就医问答代理：检索公共知识库后再调用模型，不读取未授权个人病历。"""
+"""就医 AI 助手：服务端持久化会话，检索公共知识库，不读取未授权个人病历。"""
 
+import json
 import logging
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session as DbSession
 
 from .. import knowledge as knowledge_service
-from .. import ratelimit
+from .. import ratelimit, security
 from ..config import get_settings
+from ..db import get_db
 from ..deps import current_user
-from ..errors import ApiError, bad_request
-from ..models import User
+from ..errors import ApiError, bad_request, forbidden, not_found
+from ..models import AgentConversation, AgentMessage, User, ROLE_USER
 from ..providers import AgentProvider
+from ..timeutil import utcnow
 from ..views import ok
 
 router = APIRouter(tags=['agent'])
@@ -21,6 +26,9 @@ MAX_MESSAGES = 20
 MAX_CONTENT = 1000
 MAX_BYTES = 50000
 KNOWLEDGE_TOP_K = 4
+MAX_HISTORY_MESSAGES = 12
+MAX_STORED_MESSAGES = 200
+CONVERSATION_LIST_LIMIT = 50
 
 
 class MessageIn(BaseModel):
@@ -29,11 +37,234 @@ class MessageIn(BaseModel):
 
 
 class AgentIn(BaseModel):
-    messages: list[MessageIn] = []
+    messages: list[MessageIn] = Field(default_factory=list)
+
+
+class ConversationCreateIn(BaseModel):
+    title: str | None = Field(default=None, max_length=80)
+
+
+class ConversationReplyIn(BaseModel):
+    content: str = Field(min_length=1, max_length=MAX_CONTENT)
+
+
+def _require_patient(user: User) -> None:
+    if user.role != ROLE_USER:
+        raise forbidden('AI 健康助手仅向用户端开放')
+
+
+def _source_views(sources: list[dict]) -> list[dict]:
+    return [
+        {
+            'documentId': item.get('documentId', ''),
+            'title': item.get('title', ''),
+            'category': item.get('category', ''),
+            'page': item.get('page', 1),
+            'score': item.get('score', 0),
+            'excerpt': str(item.get('content') or '')[:240],
+        }
+        for item in sources[:KNOWLEDGE_TOP_K]
+    ]
+
+
+def _generate_reply(messages: list[dict]) -> dict:
+    user_messages = [item['content'] for item in messages if item['role'] == 'user']
+    if not user_messages:
+        raise bad_request('请先输入问题')
+
+    sources = []
+    knowledge_status = 'not_enabled'
+    if get_settings().agent_provider == 'openai_compatible':
+        try:
+            sources = knowledge_service.search_chunks(
+                user_messages[-1][:300],
+                top_k=KNOWLEDGE_TOP_K,
+            )
+            knowledge_status = 'used' if sources else 'empty'
+        except ApiError as error:
+            # 检索服务异常不应导致基础问答整体失效；响应显式标记，不伪造来源。
+            logger.warning('知识库检索不可用，暂时使用纯模型回答：%s', error.message)
+            knowledge_status = 'unavailable'
+
+    result = AgentProvider().reply(messages, knowledge_sources=sources)
+    result['sources'] = _source_views(sources)
+    result['knowledgeStatus'] = knowledge_status
+    return result
+
+
+def _conversation_view(conversation: AgentConversation) -> dict:
+    return {
+        'id': conversation.id,
+        'title': conversation.title,
+        'createdAt': conversation.created_at.isoformat() if conversation.created_at else '',
+        'updatedAt': conversation.updated_at.isoformat() if conversation.updated_at else '',
+    }
+
+
+def _message_view(message: AgentMessage) -> dict:
+    try:
+        sources = json.loads(message.sources_json or '[]')
+        if not isinstance(sources, list):
+            sources = []
+    except (TypeError, ValueError):
+        sources = []
+    return {
+        'id': message.id,
+        'role': message.role,
+        'content': message.content,
+        'sources': sources,
+        'knowledgeStatus': message.knowledge_status,
+        'createdAt': message.created_at.isoformat() if message.created_at else '',
+    }
+
+
+def _owned_conversation(db: DbSession, user: User, conversation_id: str) -> AgentConversation:
+    conversation = db.scalar(
+        select(AgentConversation).where(
+            AgentConversation.id == conversation_id,
+            AgentConversation.owner_id == user.id,
+        )
+    )
+    if conversation is None:
+        # 不向其他账号泄露会话是否存在。
+        raise not_found('会话不存在或无权查看')
+    return conversation
+
+
+@router.post('/agent/conversations')
+def create_agent_conversation(
+    payload: ConversationCreateIn,
+    user: User = Depends(current_user),
+    db: DbSession = Depends(get_db),
+):
+    _require_patient(user)
+    title = (payload.title or '').strip()[:80] or '新对话'
+    conversation = AgentConversation(
+        id=security.new_id('agent-'),
+        owner_id=user.id,
+        title=title,
+    )
+    db.add(conversation)
+    db.commit()
+    db.refresh(conversation)
+    return ok(_conversation_view(conversation))
+
+
+@router.get('/agent/conversations')
+def list_agent_conversations(
+    user: User = Depends(current_user),
+    db: DbSession = Depends(get_db),
+):
+    _require_patient(user)
+    conversations = list(
+        db.scalars(
+            select(AgentConversation)
+            .where(AgentConversation.owner_id == user.id)
+            .order_by(AgentConversation.updated_at.desc(), AgentConversation.id.desc())
+            .limit(CONVERSATION_LIST_LIMIT)
+        ).all()
+    )
+    return ok([_conversation_view(item) for item in conversations])
+
+
+@router.get('/agent/conversations/{conversation_id}/messages')
+def list_agent_messages(
+    conversation_id: str,
+    user: User = Depends(current_user),
+    db: DbSession = Depends(get_db),
+):
+    _require_patient(user)
+    conversation = _owned_conversation(db, user, conversation_id)
+    messages = list(
+        db.scalars(
+            select(AgentMessage)
+            .where(AgentMessage.conversation_id == conversation.id)
+            .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
+            .limit(MAX_STORED_MESSAGES)
+        ).all()
+    )
+    messages.reverse()
+    return ok([_message_view(item) for item in messages])
+
+
+@router.post('/agent/conversations/{conversation_id}/reply')
+def reply_in_agent_conversation(
+    conversation_id: str,
+    payload: ConversationReplyIn,
+    user: User = Depends(current_user),
+    db: DbSession = Depends(get_db),
+):
+    _require_patient(user)
+    conversation = _owned_conversation(db, user, conversation_id)
+    content = payload.content.strip()
+    if not content:
+        raise bad_request('请输入要咨询的内容')
+    ratelimit.check(ratelimit.scoped('agent', user.id), 20, 60)
+
+    stored_count = db.scalar(
+        select(func.count()).select_from(AgentMessage).where(
+            AgentMessage.conversation_id == conversation.id
+        )
+    ) or 0
+    if stored_count >= MAX_STORED_MESSAGES:
+        raise bad_request('本对话消息数量已达上限，请新建对话继续')
+
+    history = list(
+        db.scalars(
+            select(AgentMessage)
+            .where(AgentMessage.conversation_id == conversation.id)
+            .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
+            .limit(MAX_HISTORY_MESSAGES)
+        ).all()
+    )
+    history.reverse()
+    messages = [{'role': item.role, 'content': item.content} for item in history]
+    messages.append({'role': 'user', 'content': content})
+
+    # 先成功得到模型回复，再一次性写入 user/assistant 两条消息，避免失败请求留下半条会话。
+    result = _generate_reply(messages)
+    now = utcnow()
+    user_message = AgentMessage(
+        id=security.new_id('amsg-'),
+        conversation_id=conversation.id,
+        role='user',
+        content=content,
+        sources_json='[]',
+        knowledge_status='not_enabled',
+        created_at=now,
+    )
+    assistant_message = AgentMessage(
+        id=security.new_id('amsg-'),
+        conversation_id=conversation.id,
+        role='assistant',
+        content=result['reply'],
+        sources_json=json.dumps(result.get('sources') or [], ensure_ascii=False),
+        knowledge_status=result.get('knowledgeStatus', 'not_enabled'),
+        created_at=now,
+    )
+
+    if conversation.title == '新对话':
+        one_line = ' '.join(content.split())
+        conversation.title = one_line[:36] + ('…' if len(one_line) > 36 else '')
+    conversation.updated_at = now
+    db.add_all([user_message, assistant_message])
+    db.commit()
+    db.refresh(conversation)
+    db.refresh(user_message)
+    db.refresh(assistant_message)
+
+    return ok({
+        'conversation': _conversation_view(conversation),
+        'userMessage': _message_view(user_message),
+        'assistantMessage': _message_view(assistant_message),
+        'demo': bool(result.get('demo', False)),
+    })
 
 
 @router.post('/agent/reply')
 def agent_reply(payload: AgentIn, user: User = Depends(current_user)):
+    """兼容当前表单的单轮科室建议入口；新对话统一使用服务端持久化接口。"""
+    _require_patient(user)
     if not payload.messages:
         raise bad_request('请先输入问题')
     if len(payload.messages) > MAX_MESSAGES:
@@ -52,36 +283,5 @@ def agent_reply(payload: AgentIn, user: User = Depends(current_user)):
         messages.append({'role': item.role, 'content': content})
     if total > MAX_BYTES:
         raise bad_request('对话内容过长，请先开始新对话')
-    user_messages = [item['content'] for item in messages if item['role'] == 'user']
-    if not user_messages:
-        raise bad_request('请先输入问题')
-    ratelimit.check(ratelimit.scoped('agent', user.id), 20, 60)
-
-    sources = []
-    knowledge_status = 'not_enabled'
-    if get_settings().agent_provider == 'openai_compatible':
-        try:
-            sources = knowledge_service.search_chunks(
-                user_messages[-1][:300],
-                top_k=KNOWLEDGE_TOP_K,
-            )
-            knowledge_status = 'used' if sources else 'empty'
-        except ApiError as error:
-            # 检索服务异常不应导致基础问答整体失效；响应显式标记，不伪造来源。
-            logger.warning('知识库检索不可用，暂时使用纯模型回答：%s', error.message)
-            knowledge_status = 'unavailable'
-
-    result = AgentProvider().reply(messages, knowledge_sources=sources)
-    result['sources'] = [
-        {
-            'documentId': item.get('documentId', ''),
-            'title': item.get('title', ''),
-            'category': item.get('category', ''),
-            'page': item.get('page', 1),
-            'score': item.get('score', 0),
-            'excerpt': str(item.get('content') or '')[:240],
-        }
-        for item in sources[:KNOWLEDGE_TOP_K]
-    ]
-    result['knowledgeStatus'] = knowledge_status
+    result = _generate_reply(messages)
     return ok(result)

@@ -153,6 +153,38 @@ class ChatMessage(Base):
     __table_args__ = (UniqueConstraint('order_id', 'sender_id', 'client_id', name='uq_chat_client'),)
 
 
+class AgentConversation(Base):
+    """患者与 AI 助手的独立会话；不与订单聊天或家庭绑定共享。"""
+
+    __tablename__ = 'agent_conversations'
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(48), ForeignKey('users.id', ondelete='CASCADE'), index=True)
+    title: Mapped[str] = mapped_column(String(80), default='新对话')
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (Index('ix_agent_conversations_owner_updated', 'owner_id', 'updated_at'),)
+
+
+class AgentMessage(Base):
+    """由服务端写入的 AI 对话消息；客户端不能伪造历史 assistant 内容。"""
+
+    __tablename__ = 'agent_messages'
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(
+        String(48), ForeignKey('agent_conversations.id', ondelete='CASCADE'), index=True
+    )
+    role: Mapped[str] = mapped_column(String(16))
+    content: Mapped[str] = mapped_column(Text)
+    sources_json: Mapped[str] = mapped_column(Text, default='[]')
+    knowledge_status: Mapped[str] = mapped_column(String(24), default='not_enabled')
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    __table_args__ = (Index('ix_agent_messages_conversation_created', 'conversation_id', 'created_at'),)
+
+
 class Review(Base):
     __tablename__ = 'reviews'
 
