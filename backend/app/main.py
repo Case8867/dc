@@ -19,6 +19,7 @@ from .routers import (
     conversations,
     directory,
     guide,
+    knowledge,
     location,
     messages,
     orders,
@@ -45,6 +46,7 @@ ROUTERS = (
     conversations.router,
     guide.router,
     agent.router,
+    knowledge.router,
 )
 
 

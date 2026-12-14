@@ -60,17 +60,38 @@ class Settings(BaseSettings):
     record_max_bytes: int = 10 * 1024 * 1024
     record_url_ttl_seconds: int = 300
 
+    # 公共知识库：管理接口使用独立服务端密钥，不复用普通用户/陪诊师角色。
+    knowledge_admin_token: str = ''
+    knowledge_storage_dir: str = str(DATA_DIR / 'knowledge')
+    knowledge_max_file_bytes: int = Field(default=15 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
+    knowledge_chunk_size: int = Field(default=700, ge=200, le=2000)
+    knowledge_chunk_overlap: int = Field(default=100, ge=0, le=500)
+    knowledge_embedding_provider: str = 'mock'
+    knowledge_embedding_api_url: str = ''
+    knowledge_embedding_api_token: str = ''
+    knowledge_embedding_model: str = ''
+    knowledge_vector_size: int = Field(default=1024, ge=64, le=4096)
+    qdrant_url: str = 'http://127.0.0.1:6333'
+    qdrant_api_key: str = ''
+    qdrant_collection: str = 'ancheng_knowledge'
+    qdrant_timeout_seconds: float = 5.0
+
     @model_validator(mode='after')
     def fill_paths(self) -> 'Settings':
         if not self.database_url.strip():
             self.database_url = f"sqlite:///{(DATA_DIR / 'ancheng.db').as_posix()}"
         if not self.record_storage_dir.strip():
             self.record_storage_dir = str(DATA_DIR / 'records')
+        if not self.knowledge_storage_dir.strip():
+            self.knowledge_storage_dir = str(DATA_DIR / 'knowledge')
+        if self.knowledge_chunk_overlap >= self.knowledge_chunk_size:
+            raise ValueError('KNOWLEDGE_CHUNK_OVERLAP must be smaller than KNOWLEDGE_CHUNK_SIZE')
         return self
 
     def prepare_directories(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         Path(self.record_storage_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.knowledge_storage_dir).mkdir(parents=True, exist_ok=True)
 
 
 @lru_cache
