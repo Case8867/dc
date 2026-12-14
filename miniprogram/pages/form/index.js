@@ -73,7 +73,7 @@ Page({
     const hospitalId = this.data.order.hospitalId;
     const account = session();
     const generation = this.adviceGeneration || 0;
-    const current = () => !this.hidden && generation === this.adviceGeneration &&
+    const current = () => !this.hidden && generation === (this.adviceGeneration || 0) &&
       account === session() && hospitalId === this.data.order.hospitalId &&
       conversationId === this.data.agentConversationId;
     this.setData({ adviceRestoring: true, adviceError: '' });
