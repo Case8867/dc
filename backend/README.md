@@ -98,3 +98,14 @@ Compose 启动 MySQL 8.4 与 API，容器启动时先执行 `alembic upgrade hea
 - 绑定邀请码只存 HMAC 哈希，15 分钟有效且一次性
 - 病历文件仅本人可读，预览地址带 5 分钟 HMAC 签名
 - 订单、聊天、提醒、病历均做参与人/owner 校验；未接单陪诊师只能看到脱敏摘要
+
+
+## 公共知识库（第一阶段）
+
+新增 Qdrant 公共知识库：支持 PDF（文字型）、DOCX、TXT 文档上传、分块、向量化、管理和检索。详细说明见 [knowledge-base-phase-1.md](docs/knowledge-base-phase-1.md)。
+
+- Compose 启动 Qdrant，向量数据保存到独立卷；文档原件保存到 knowledge-files。
+- 管理接口使用服务端 KNOWLEDGE_ADMIN_TOKEN，不能把密钥放进小程序。
+- 普通登录用户可调用 /api/v1/knowledge/search 检索公共资料。
+- 默认 mock embedding 仅用于接口联调，正式使用必须设置兼容的 Embedding 服务和正确向量维度。
+- 不允许把患者病例、检查报告或身份信息导入公共知识库。

@@ -165,3 +165,15 @@ def test_chunks_keep_pdf_page_metadata():
     assert chunks
     assert all(item['page'] == 3 for item in chunks)
     assert [item['index'] for item in chunks] == list(range(len(chunks)))
+
+
+def test_document_split_keeps_page_numbers_for_each_page():
+    chunks = knowledge.chunks_from_pages(
+        [
+            {'page': 1, 'text': '第一页内容。' * 20},
+            {'page': 2, 'text': '第二页内容。' * 20},
+        ],
+        chunk_size=80,
+        overlap=10,
+    )
+    assert {item['page'] for item in chunks} == {1, 2}
