@@ -176,13 +176,16 @@ class AgentMessage(Base):
     conversation_id: Mapped[str] = mapped_column(
         String(48), ForeignKey('agent_conversations.id', ondelete='CASCADE'), index=True
     )
+    sequence: Mapped[int] = mapped_column(Integer)
     role: Mapped[str] = mapped_column(String(16))
     content: Mapped[str] = mapped_column(Text)
     sources_json: Mapped[str] = mapped_column(Text, default='[]')
     knowledge_status: Mapped[str] = mapped_column(String(24), default='not_enabled')
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
-    __table_args__ = (Index('ix_agent_messages_conversation_created', 'conversation_id', 'created_at'),)
+    __table_args__ = (
+        UniqueConstraint('conversation_id', 'sequence', name='uq_agent_message_sequence'),
+    )
 
 
 class Review(Base):

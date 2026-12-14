@@ -118,13 +118,19 @@ def _message_view(message: AgentMessage) -> dict:
     }
 
 
-def _owned_conversation(db: DbSession, user: User, conversation_id: str) -> AgentConversation:
-    conversation = db.scalar(
-        select(AgentConversation).where(
-            AgentConversation.id == conversation_id,
-            AgentConversation.owner_id == user.id,
-        )
+def _owned_conversation(
+    db: DbSession,
+    user: User,
+    conversation_id: str,
+    lock: bool = False,
+) -> AgentConversation:
+    statement = select(AgentConversation).where(
+        AgentConversation.id == conversation_id,
+        AgentConversation.owner_id == user.id,
     )
+    if lock:
+        statement = statement.with_for_update()
+    conversation = db.scalar(statement)
     if conversation is None:
         # 不向其他账号泄露会话是否存在。
         raise not_found('会话不存在或无权查看')
@@ -179,7 +185,7 @@ def list_agent_messages(
         db.scalars(
             select(AgentMessage)
             .where(AgentMessage.conversation_id == conversation.id)
-            .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
+            .order_by(AgentMessage.sequence.desc())
             .limit(MAX_STORED_MESSAGES)
         ).all()
     )
@@ -195,7 +201,7 @@ def reply_in_agent_conversation(
     db: DbSession = Depends(get_db),
 ):
     _require_patient(user)
-    conversation = _owned_conversation(db, user, conversation_id)
+    conversation = _owned_conversation(db, user, conversation_id, lock=True)
     content = payload.content.strip()
     if not content:
         raise bad_request('请输入要咨询的内容')
@@ -213,7 +219,7 @@ def reply_in_agent_conversation(
         db.scalars(
             select(AgentMessage)
             .where(AgentMessage.conversation_id == conversation.id)
-            .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
+            .order_by(AgentMessage.sequence.desc())
             .limit(MAX_HISTORY_MESSAGES)
         ).all()
     )
@@ -227,6 +233,7 @@ def reply_in_agent_conversation(
     user_message = AgentMessage(
         id=security.new_id('amsg-'),
         conversation_id=conversation.id,
+        sequence=stored_count + 1,
         role='user',
         content=content,
         sources_json='[]',
@@ -236,6 +243,7 @@ def reply_in_agent_conversation(
     assistant_message = AgentMessage(
         id=security.new_id('amsg-'),
         conversation_id=conversation.id,
+        sequence=stored_count + 2,
         role='assistant',
         content=result['reply'],
         sources_json=json.dumps(result.get('sources') or [], ensure_ascii=False),

@@ -36,6 +36,7 @@ def upgrade() -> None:
         'agent_messages',
         sa.Column('id', sa.String(length=48), nullable=False),
         sa.Column('conversation_id', sa.String(length=48), nullable=False),
+        sa.Column('sequence', sa.Integer(), nullable=False),
         sa.Column('role', sa.String(length=16), nullable=False),
         sa.Column('content', sa.Text(), nullable=False),
         sa.Column('sources_json', sa.Text(), nullable=False),
@@ -43,18 +44,13 @@ def upgrade() -> None:
         sa.Column('created_at', sa.DateTime(), nullable=False),
         sa.ForeignKeyConstraint(['conversation_id'], ['agent_conversations.id'], ondelete='CASCADE'),
         sa.PrimaryKeyConstraint('id'),
+        sa.UniqueConstraint('conversation_id', 'sequence', name='uq_agent_message_sequence'),
     )
     with op.batch_alter_table('agent_messages', schema=None) as batch_op:
         batch_op.create_index('ix_agent_messages_conversation_id', ['conversation_id'], unique=False)
-        batch_op.create_index(
-            'ix_agent_messages_conversation_created', ['conversation_id', 'created_at'], unique=False
-        )
 
 
 def downgrade() -> None:
-    with op.batch_alter_table('agent_messages', schema=None) as batch_op:
-        batch_op.drop_index('ix_agent_messages_conversation_created')
-        batch_op.drop_index('ix_agent_messages_conversation_id')
     op.drop_table('agent_messages')
 
     with op.batch_alter_table('agent_conversations', schema=None) as batch_op:
