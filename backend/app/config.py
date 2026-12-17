@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -16,6 +16,7 @@ class Settings(BaseSettings):
         env_file_encoding='utf-8',
         extra='ignore',
         case_sensitive=False,
+        populate_by_name=True,
     )
 
     app_name: str = '安程医伴后端'
@@ -66,10 +67,29 @@ class Settings(BaseSettings):
     knowledge_max_file_bytes: int = Field(default=15 * 1024 * 1024, ge=1024, le=50 * 1024 * 1024)
     knowledge_chunk_size: int = Field(default=700, ge=200, le=2000)
     knowledge_chunk_overlap: int = Field(default=100, ge=0, le=500)
+    # mock / ollama / openai_compatible
     knowledge_embedding_provider: str = 'mock'
     knowledge_embedding_api_url: str = ''
     knowledge_embedding_api_token: str = ''
     knowledge_embedding_model: str = ''
+    # 本地 Ollama Embedding：POST {ollama_base_url}/api/embed
+    ollama_base_url: str = Field(
+        default='http://127.0.0.1:11434',
+        validation_alias=AliasChoices('OLLAMA_BASE_URL', 'KNOWLEDGE_OLLAMA_BASE_URL'),
+    )
+    ollama_embedding_model: str = Field(
+        default='',
+        validation_alias=AliasChoices(
+            'OLLAMA_EMBEDDING_MODEL',
+            'KNOWLEDGE_OLLAMA_EMBEDDING_MODEL',
+        ),
+    )
+    ollama_timeout_seconds: float = Field(
+        default=60.0,
+        gt=0,
+        le=600,
+        validation_alias=AliasChoices('OLLAMA_TIMEOUT_SECONDS', 'KNOWLEDGE_OLLAMA_TIMEOUT_SECONDS'),
+    )
     knowledge_vector_size: int = Field(default=1024, ge=64, le=4096)
     qdrant_url: str = 'http://127.0.0.1:6333'
     qdrant_api_key: str = ''
@@ -86,6 +106,14 @@ class Settings(BaseSettings):
             self.knowledge_storage_dir = str(DATA_DIR / 'knowledge')
         if self.knowledge_chunk_overlap >= self.knowledge_chunk_size:
             raise ValueError('KNOWLEDGE_CHUNK_OVERLAP must be smaller than KNOWLEDGE_CHUNK_SIZE')
+        provider = (self.knowledge_embedding_provider or 'mock').strip().lower()
+        if provider not in {'mock', 'ollama', 'openai_compatible'}:
+            raise ValueError(
+                'KNOWLEDGE_EMBEDDING_PROVIDER must be mock, ollama or openai_compatible'
+            )
+        self.knowledge_embedding_provider = provider
+        self.ollama_base_url = self.ollama_base_url.strip()
+        self.ollama_embedding_model = self.ollama_embedding_model.strip()
         return self
 
     def prepare_directories(self) -> None:

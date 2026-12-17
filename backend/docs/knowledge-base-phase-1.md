@@ -28,12 +28,15 @@
 
 Docker Compose 会启动 Qdrant，向量数据保存到 qdrant-data。文档原件持久化到 knowledge-files；Qdrant 的 6333 端口只绑定本机回环地址。
 
-Embedding 支持 OpenAI 兼容的 /v1/embeddings 接口。配置：
-- KNOWLEDGE_EMBEDDING_PROVIDER=openai_compatible
-- KNOWLEDGE_EMBEDDING_API_URL：完整的 embeddings 接口地址
-- KNOWLEDGE_EMBEDDING_API_TOKEN
-- KNOWLEDGE_EMBEDDING_MODEL
-- KNOWLEDGE_VECTOR_SIZE：必须等于模型实际输出向量维度
+Embedding Provider 已拆分为独立模块 app/knowledge_providers.py，支持三种模式：
+- mock：特征哈希向量，仅供本地联调。
+- ollama：本地 Ollama 服务，调用 {OLLAMA_BASE_URL}/api/embed，配置 OLLAMA_BASE_URL、OLLAMA_EMBEDDING_MODEL、OLLAMA_TIMEOUT_SECONDS。
+- openai_compatible：云端 OpenAI 兼容 /v1/embeddings 接口，配置：
+  - KNOWLEDGE_EMBEDDING_PROVIDER=openai_compatible
+  - KNOWLEDGE_EMBEDDING_API_URL：完整的 embeddings 接口地址
+  - KNOWLEDGE_EMBEDDING_API_TOKEN
+  - KNOWLEDGE_EMBEDDING_MODEL
+  - KNOWLEDGE_VECTOR_SIZE：必须等于模型实际输出向量维度
 
 默认 mock 使用特征哈希向量，仅供本地接口联调，不具备真实语义相似度，不可作为正式知识检索模型。切换 embedding 模型或向量维度前，应先备份文档并清空旧集合后重建，不能将不同维度或不同模型产生的向量混用。
 

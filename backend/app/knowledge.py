@@ -1,21 +1,21 @@
 """公共知识库：文档解析、分块、Embedding 与 Qdrant 检索。"""
 
-import hashlib
 import logging
-import math
 import re
 import uuid
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 
-import httpx
+import httpx  # 保留模块级引用，兼容既有测试对 knowledge.httpx.post 的替换
 from docx import Document as WordDocument
 from pypdf import PdfReader
 from qdrant_client import QdrantClient, models as qmodels
 
 from .config import get_settings
 from .errors import ApiError, bad_request, unavailable
+from .knowledge_providers import get_embedding_provider
+from .knowledge_providers import mock_embedding as _mock_embedding
 
 logger = logging.getLogger('ancheng.knowledge')
 
@@ -148,67 +148,11 @@ def chunks_from_pages(pages: list[dict], chunk_size: int, overlap: int) -> list[
     return chunks
 
 
-def _mock_embedding(text: str, dimensions: int) -> list[float]:
-    """确定性特征哈希，仅用于本地联调；不是可用于正式语义检索的模型。"""
-    normalized = re.sub(r'\s+', ' ', text.lower()).strip()
-    features = [
-        normalized[index:index + size]
-        for size in (2, 3)
-        for index in range(max(0, len(normalized) - size + 1))
-    ]
-    features.extend(re.findall(r'[a-z0-9_]+', normalized))
-    vector = [0.0] * dimensions
-    for feature in features or [normalized]:
-        digest = hashlib.blake2b(feature.encode('utf-8'), digest_size=8).digest()
-        value = int.from_bytes(digest, 'big')
-        position = value % dimensions
-        vector[position] += 1.0 if (value >> 8) & 1 else -1.0
-    norm = math.sqrt(sum(item * item for item in vector)) or 1.0
-    return [item / norm for item in vector]
-
-
 def embed_texts(texts: list[str]) -> list[list[float]]:
     settings = get_settings()
     if not texts:
         return []
-    if settings.knowledge_embedding_provider == 'mock':
-        return [_mock_embedding(item, settings.knowledge_vector_size) for item in texts]
-    if settings.knowledge_embedding_provider != 'openai_compatible':
-        raise unavailable('知识库 Embedding 模式配置不正确')
-    if not settings.knowledge_embedding_api_url or not settings.knowledge_embedding_model:
-        raise unavailable('请配置 KNOWLEDGE_EMBEDDING_API_URL 和 KNOWLEDGE_EMBEDDING_MODEL')
-
-    headers = {'Content-Type': 'application/json'}
-    if settings.knowledge_embedding_api_token:
-        headers['Authorization'] = 'Bearer ' + settings.knowledge_embedding_api_token
-    vectors = []
-    try:
-        for offset in range(0, len(texts), 64):
-            batch = texts[offset:offset + 64]
-            response = httpx.post(
-                settings.knowledge_embedding_api_url,
-                json={'model': settings.knowledge_embedding_model, 'input': batch},
-                headers=headers,
-                timeout=settings.qdrant_timeout_seconds * 6,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            entries = sorted(payload.get('data') or [], key=lambda item: item.get('index', 0))
-            if len(entries) != len(batch):
-                raise ValueError('embedding result count mismatch')
-            for entry in entries:
-                vector = entry.get('embedding')
-                if (
-                    not isinstance(vector, list)
-                    or len(vector) != settings.knowledge_vector_size
-                    or not all(isinstance(value, (int, float)) for value in vector)
-                ):
-                    raise ValueError('embedding vector dimension mismatch')
-                vectors.append([float(value) for value in vector])
-    except (httpx.HTTPError, ValueError, TypeError, KeyError) as error:
-        logger.warning('Embedding 服务调用失败: %s', type(error).__name__)
-        raise ApiError(502, '知识库向量生成失败，请检查 Embedding 模型配置') from error
-    return vectors
+    return get_embedding_provider(settings).embed_texts(texts)
 
 
 def upsert_chunks(
