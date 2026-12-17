@@ -201,3 +201,33 @@ def test_settings_validate_embedding_provider_name():
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, knowledge_embedding_provider='unknown')
+
+@pytest.mark.parametrize(
+    'invalid_value',
+    [
+        float('nan'),
+        float('inf'),
+        float('-inf'),
+        True,
+        False,
+        '0.1',
+    ],
+)
+def test_checked_vector_rejects_non_finite_boolean_and_non_numeric_values(invalid_value):
+    with pytest.raises(ValueError):
+        knowledge_providers._checked_vector([invalid_value, 0.2, 0.3, 0.4], 4)
+
+
+def test_checked_vector_accepts_finite_integer_and_float_values():
+    assert knowledge_providers._checked_vector([1, 0.2, -3, 4.5], 4) == [
+        1.0,
+        0.2,
+        -3.0,
+        4.5,
+    ]
+
+
+def test_checked_vector_rejects_integer_outside_float_range():
+    with pytest.raises(ValueError):
+        knowledge_providers._checked_vector([10**1000, 0.2, 0.3, 0.4], 4)
+
