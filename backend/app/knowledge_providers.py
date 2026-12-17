@@ -50,13 +50,22 @@ def mock_embedding(text: str, dimensions: int) -> list[float]:
 
 
 def _checked_vector(vector, dimensions: int) -> list[float]:
-    if (
-        not isinstance(vector, list)
-        or len(vector) != dimensions
-        or not all(isinstance(value, (int, float)) for value in vector)
-    ):
+    if not isinstance(vector, list) or len(vector) != dimensions:
         raise ValueError('embedding vector dimension mismatch')
-    return [float(value) for value in vector]
+
+    checked: list[float] = []
+    for value in vector:
+        # bool 是 int 的子类，但不属于合法的数值向量分量。
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError('embedding vector contains a non-numeric value')
+        try:
+            numeric_value = float(value)
+        except (OverflowError, ValueError) as error:
+            raise ValueError('embedding vector contains an invalid number') from error
+        if not math.isfinite(numeric_value):
+            raise ValueError('embedding vector contains a non-finite number')
+        checked.append(numeric_value)
+    return checked
 
 
 class MockEmbeddingProvider(EmbeddingProvider):

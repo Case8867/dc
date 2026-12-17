@@ -15,6 +15,10 @@ os.environ.update(
         'SEED_DEMO_DATA': 'true',
         'PHONE_LOOKUP_SECRET': 'test-phone-lookup-secret',
         'SMS_PROVIDER': 'mock',
+        'AGENT_PROVIDER': 'mock',
+        'AGENT_API_URL': '',
+        'AGENT_API_TOKEN': '',
+        'AGENT_MODEL': '',
         'SMS_RESEND_SECONDS': '0',
     }
 )
